@@ -127,8 +127,17 @@ ANGLE and SwiftShader remain uninitialized because their backends are disabled; 
 exception does not permit other missing, moved or dirty dependencies. A custom
 `MKW_DEKO3D_DEPS_DIR` is shared by dependency preparation and translation preparation.
 Reuse checks compare the current dependency sources and archives with their build receipt and
-the translated inputs with their recorded reference/input hashes. Workspace cleanup refuses
-paths that would remove the checkout, inputs or other protected build directories.
+the translated inputs with their recorded reference/input hashes. The local translation
+receipt also covers every file path and byte under `generated/`, including
+`build_shards/shards.cmake`. A changed, missing, added or symlinked file stops the build
+before CMake reads the graph. The product receipt records the translation receipt hash.
+
+Use an empty, dedicated translation directory. Fresh translations replace its contents.
+The script only resets a nonempty directory with a matching workspace marker. For a cache
+created before this check, preserve the old directory and choose a new empty
+`MKW_DEKO3D_WORK_DIR` for the first full translation. Keep that setting for reuse.
+A forced dependency rebuild checks Meson and CMake metadata against the requested source
+and build paths before cleaning either directory.
 
 ## Why this path
 

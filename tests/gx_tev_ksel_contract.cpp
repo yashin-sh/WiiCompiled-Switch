@@ -41,7 +41,7 @@ struct DecodedState {
 void mark_pipeline_state_dirty() {
     g_gxState.pipelineDirty = true;
 }
-#include "pinned-ksel-bp-get.inc"
+#include "pinned_bp_get.hpp"
 void Decode(unsigned regId, unsigned value) {
     switch (regId) {
 #include "pinned-ksel-decode.inc"

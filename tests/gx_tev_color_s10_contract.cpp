@@ -131,7 +131,7 @@ struct DecodedState {
     bool stateDirty = false;
     std::uint32_t tail = 0x4321dcba;
 } g_gxState;
-#include "pinned-bp-get.inc"
+#include "pinned_bp_get.hpp"
 void Decode(u32 regId, u32 value) {
     switch (regId) {
 #include "pinned-tev-s10-decode.inc"

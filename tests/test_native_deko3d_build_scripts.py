@@ -1,3 +1,4 @@
+import json
 import os
 import subprocess
 import tempfile
@@ -138,6 +139,34 @@ class ProvenanceAndPaths(unittest.TestCase):
             check=False,
         )
 
+    def test_forced_dependency_cleanup_validates_both_before_removal(self):
+        deps = (ROOT / "scripts/prepare-native-deko3d-deps.sh").read_text()
+        source = deps.split("<<'PY_CHECK'\n", 1)[1].split("\nPY_CHECK", 1)[0]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            uam, dawn = root / "uam", root / "dawn"
+            ub, db = uam / "build-switch", root / "dawn-build"
+            (ub / "meson-info").mkdir(parents=True)
+            db.mkdir()
+            args = (ub, db, uam, dawn)
+            info = ub / "meson-info/meson-info.json"
+            info.write_text(
+                json.dumps({"directories": {"source": str(uam), "build": str(ub)}})
+            )
+            cache = db / "CMakeCache.txt"
+            cache.write_text(
+                f"CMAKE_HOME_DIRECTORY:INTERNAL={dawn}\nCMAKE_CACHEFILE_DIR:INTERNAL={root}\n"
+            )
+            self.assertNotEqual(self.run_block(source, *args).returncode, 0)
+            self.assertTrue(info.is_file())
+            self.assertTrue(cache.is_file())
+            cache.write_text(
+                f"CMAKE_HOME_DIRECTORY:INTERNAL={dawn}\nCMAKE_CACHEFILE_DIR:INTERNAL={db}\n"
+            )
+            self.assertEqual(self.run_block(source, *args).returncode, 0)
+            self.assertFalse(ub.exists())
+            self.assertFalse(db.exists())
+
     def test_dependency_receipt_requires_matching_unique_fields(self):
         source = self.block(SCRIPT, 'python3 - "$DEP_RECEIPT"')
         with tempfile.TemporaryDirectory() as directory:
@@ -168,91 +197,138 @@ class ProvenanceAndPaths(unittest.TestCase):
                 0,
             )
 
-    def test_translation_receipt_rejects_wrong_pin_or_inputs(self):
-        import hashlib
 
-        source = self.block(
-            SCRIPT, 'python3 - "$WORK_DIR/.wcs-native-deko3d-provenance"'
+class TranslationWorkspace(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name) / "repo"
+        self.root.mkdir()
+        subprocess.run(["git", "init", "-q", str(self.root)], check=True)
+        (self.root / ".gitignore").write_bytes((ROOT / ".gitignore").read_bytes())
+        self.assets = self.root / "local-product/Assets"
+        self.assets.mkdir(parents=True)
+        self.deps = self.root / ".deps/native-deko3d"
+        self.reference = self.root / "third_party/DriftDroid"
+        self.output = self.root / "local-product/native-deko3d"
+        self.work = self.deps / "driftdroid"
+
+    def helper(self, *args, ok=True):
+        result = subprocess.run(
+            ["python3", ROOT / "scripts/native_deko3d_workspace.py", *args],
+            capture_output=True,
+            text=True,
+            check=False,
         )
-        with tempfile.TemporaryDirectory() as directory:
-            folder = Path(directory)
-            original, copied = folder / "original", folder / "copied"
-            original.mkdir()
-            copied.mkdir()
-            fields = ["reference_commit=pin"]
-            for name, key in [
-                ("main.dol", "main_dol_sha256"),
-                ("StaticR.rel", "staticr_rel_sha256"),
-            ]:
-                data = name.encode()
-                (original / name).write_bytes(data)
-                (copied / name).write_bytes(data)
-                fields.append(f"{key}={hashlib.sha256(data).hexdigest()}")
-            receipt = folder / "receipt"
-            receipt.write_text("\n".join(fields))
-            self.assertEqual(
-                self.run_block(source, receipt, "pin", original, copied).returncode, 0
-            )
-            self.assertNotEqual(
-                self.run_block(
-                    source, receipt, "other-pin", original, copied
-                ).returncode,
-                0,
-            )
-            for changed in (original, copied):
-                (changed / "main.dol").write_bytes(b"changed")
-                self.assertNotEqual(
-                    self.run_block(source, receipt, "pin", original, copied).returncode,
-                    0,
-                )
-                (changed / "main.dol").write_bytes(b"main.dol")
-            receipt.unlink()
-            self.assertNotEqual(
-                self.run_block(source, receipt, "pin", original, copied).returncode, 0
-            )
+        self.assertEqual(result.returncode, 0 if ok else 2, result.stderr)
+
+    def init(self, work, ok=True):
+        self.helper(
+            "init",
+            work,
+            self.root,
+            self.assets,
+            self.reference,
+            self.deps,
+            self.output,
+            ok=ok,
+        )
 
     def test_cleanup_guards_protected_and_public_paths(self):
-        prepare = (ROOT / "scripts/prepare-local-native-deko3d-product.sh").read_text()
-        source = self.block(prepare, 'python3 - "$WORK_DIR"')
-        assets, reference, deps, output = (
-            ROOT / "local-product/Assets",
-            ROOT / "third_party/DriftDroid",
-            ROOT / ".deps/native-deko3d",
-            ROOT / "local-product/native-deko3d",
-        )
         for work in (
-            ROOT,
-            ROOT.parent,
-            assets,
-            assets / "generated",
-            reference,
-            reference / "generated",
-            deps,
-            output,
-            ROOT / "public-generated",
+            self.root,
+            self.root.parent,
+            self.assets,
+            self.assets / "generated",
+            self.reference,
+            self.reference / "generated",
+            self.deps,
+            self.output,
+            self.output / "generated",
+            self.root / "public-generated",
+            self.root / "dumps",
+            self.root / "game-data",
+            self.root / "assets-local",
+            self.root / "game",
+            self.root / "generated-game",
+            self.root / "dumps/backup",
         ):
             with self.subTest(work=work):
-                self.assertNotEqual(
-                    self.run_block(
-                        source, work, ROOT, assets, reference, deps, output
-                    ).returncode,
-                    0,
-                )
-        self.assertEqual(
-            self.run_block(
-                source, deps / "driftdroid", ROOT, assets, reference, deps, output
-            ).returncode,
-            0,
-        )
-        with tempfile.TemporaryDirectory() as directory:
-            alias = Path(directory) / "workspace"
-            alias.symlink_to(assets, target_is_directory=True)
-            self.assertNotEqual(
-                self.run_block(
-                    source, alias, ROOT, assets, reference, deps, output
-                ).returncode,
-                0,
-            )
+                work.mkdir(parents=True, exist_ok=True)
+                self.init(work, ok=False)
+        alias = self.root.parent / "workspace"
+        alias.symlink_to(self.assets, target_is_directory=True)
+        self.init(alias, ok=False)
+
+    def test_reset_requires_matching_ownership(self):
+        self.init(self.work)
+        stale = self.work / "stale"
+        stale.write_text("stale")
+        marker = self.work / ".wcs-translation-workspace"
+        other = self.root.parent / "existing"
+        other.mkdir()
+        keep = other / "keep"
+        keep.write_text("private")
+        self.init(other, ok=False)
+        other_marker = other / marker.name
+        other_marker.write_bytes(marker.read_bytes())
+        self.init(other, ok=False)
+        other_marker.unlink()
+        other_marker.symlink_to(marker)
+        self.init(other, ok=False)
+        self.assertEqual(keep.read_text(), "private")
+        self.init(self.work)
+        self.assertFalse(stale.exists())
+        self.assertTrue(marker.is_file())
+
+    def prepare(self):
+        self.init(self.work)
+        copied = self.work / "Assets"
+        copied.mkdir()
+        for name in ("main.dol", "StaticR.rel"):
+            for folder in (self.assets, copied):
+                (folder / name).write_bytes(name.encode())
+        self.graph = self.work / "generated/build_shards/shards.cmake"
+        self.graph.parent.mkdir(parents=True)
+        self.graph.write_text("# synthetic graph")
+        self.shard = self.graph.with_name("unit.cpp")
+        self.shard.write_text("// synthetic unit")
+        self.helper("record", self.work, "pin", self.assets)
+        self.helper("verify", self.work, "pin", self.assets)
+
+    def test_translation_receipt_rejects_wrong_pin_or_inputs(self):
+        self.prepare()
+        self.helper("verify", self.work, "other", self.assets, ok=False)
+        for folder in (self.assets, self.work / "Assets"):
+            for name in ("main.dol", "StaticR.rel"):
+                path = folder / name
+                path.write_bytes(b"changed")
+                self.helper("verify", self.work, "pin", self.assets, ok=False)
+                path.write_bytes(name.encode())
+        receipt = self.work / ".wcs-native-deko3d-provenance"
+        receipt.write_text(receipt.read_text() + "reference_commit=pin\n")
+        self.helper("verify", self.work, "pin", self.assets, ok=False)
+        receipt.unlink()
+        self.helper("verify", self.work, "pin", self.assets, ok=False)
+
+    def test_graph_and_generated_files_must_match(self):
+        self.prepare()
+        for path in (self.graph, self.shard):
+            original = path.read_bytes()
+            path.write_bytes(b"changed")
+            self.helper("verify", self.work, "pin", self.assets, ok=False)
+            path.unlink()
+            self.helper("verify", self.work, "pin", self.assets, ok=False)
+            path.write_bytes(original)
+        extra = self.work / "generated/extra.cpp"
+        extra.write_text("extra")
+        self.helper("verify", self.work, "pin", self.assets, ok=False)
+        extra.unlink()
+        self.helper("verify", self.work, "pin", self.assets)
+        target = self.work / "outside.cpp"
+        self.shard.rename(target)
+        self.shard.symlink_to(target)
+        self.helper("verify", self.work, "pin", self.assets, ok=False)
 
 
 if __name__ == "__main__":

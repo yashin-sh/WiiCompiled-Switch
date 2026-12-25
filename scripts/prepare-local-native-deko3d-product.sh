@@ -20,29 +20,7 @@ need() {
 need git
 need tar
 need dotnet
-need sha256sum
 need python3
-
-# Resolve aliases before destructive cleanup, and preserve the checkout, inputs
-# and other products even when callers override the workspace location.
-python3 - "$WORK_DIR" "$ROOT_DIR" "$ASSET_DIR" "$REF_DIR" "$DEPS_DIR" \
-    "${MKW_DEKO3D_OUTPUT_DIR:-$ROOT_DIR/local-product/native-deko3d}" <<'PY'
-from pathlib import Path
-import subprocess
-import sys
-
-work, root, assets, reference, deps, output = map(lambda p: Path(p).resolve(), sys.argv[1:])
-for protected in (root, assets, reference, deps, output):
-    if work == protected or work in protected.parents:
-        raise SystemExit(f"error: workspace cleanup would remove protected path: {protected}")
-for protected in (assets, reference):
-    if protected in work.parents:
-        raise SystemExit(f"error: workspace must be separate from protected path: {protected}")
-if root in work.parents:
-    ignored = subprocess.run(["git", "-C", str(root), "check-ignore", "-q", str(work)])
-    if ignored.returncode != 0:
-        raise SystemExit("error: generated workspace inside the repository must be Git-ignored")
-PY
 
 "$ROOT_DIR/scripts/prepare-native-deko3d-reference.sh"
 
@@ -55,8 +33,9 @@ done
 
 # Work from a clean archive of the exact public pin. Never translate inside the
 # git submodule: generated sources and user-owned bytes must remain outside Git.
-rm -rf "$WORK_DIR"
-mkdir -p "$WORK_DIR"
+python3 "$ROOT_DIR/scripts/native_deko3d_workspace.py" init \
+    "$WORK_DIR" "$ROOT_DIR" "$ASSET_DIR" "$REF_DIR" "$DEPS_DIR" \
+    "${MKW_DEKO3D_OUTPUT_DIR:-$ROOT_DIR/local-product/native-deko3d}"
 git -C "$REF_DIR" archive --format=tar "$REF_PIN" | tar -xf - -C "$WORK_DIR"
 mkdir -p "$WORK_DIR/Assets"
 cp "$ASSET_DIR/main.dol" "$WORK_DIR/Assets/main.dol"
@@ -113,11 +92,7 @@ dotnet "$translator" emit-build-shards \
 
 popd >/dev/null
 
-{
-    echo "reference_commit=$REF_PIN"
-    echo "main_dol_sha256=$(sha256sum "$ASSET_DIR/main.dol" | awk '{print $1}')"
-    echo "staticr_rel_sha256=$(sha256sum "$ASSET_DIR/StaticR.rel" | awk '{print $1}')"
-} > "$WORK_DIR/.wcs-native-deko3d-provenance"
+python3 "$ROOT_DIR/scripts/native_deko3d_workspace.py" record "$WORK_DIR" "$REF_PIN" "$ASSET_DIR"
 
 cat <<EOF
 Native Deko3D translation workspace prepared.

@@ -59,7 +59,7 @@ targets = (dawn, uam, dawn_build, uam_build)
 protected = tuple(path.resolve() for path in (
     reference, root / "third_party/WiiCompiled", assets, work, output,
     root / "game", root / "game-data", root / "generated-game",
-    root / "assets-local",
+    root / "assets-local", root / "dumps", root / "generated",
 ))
 for target in targets:
     for path in (root, deps, *protected):
@@ -123,7 +123,6 @@ ensure_checkout() {
     local fresh=0 has_worktree=""
 
     if [[ ! -e "$dir/.git" ]]; then
-        rm -rf "$dir"
         git clone --filter=blob:none --no-checkout "$repo" "$dir"
         fresh=1
     fi
@@ -276,7 +275,40 @@ source "$DEVKITPRO/switchvars.sh"
 set -u
 
 if [[ "${MKW_DEKO3D_FORCE_REBUILD:-0}" == "1" ]]; then
-    rm -rf "$UAM_BUILD_DIR" "$DAWN_BUILD_DIR"
+    # Validate both directories before removing either. An override may
+    # refer to a populated directory outside this checkout.
+    python3 - "$UAM_BUILD_DIR" "$DAWN_BUILD_DIR" "$UAM_DIR" "$DAWN_DIR" <<'PY_CHECK'
+import json
+from pathlib import Path
+import shutil
+import sys
+
+uam, dawn, uam_source, dawn_source = map(Path, sys.argv[1:])
+for build in (uam, dawn):
+    if build.is_symlink() or ".." in build.parts:
+        raise SystemExit(f"error: unsafe build path: {build}")
+    if not build.exists() or not any(build.iterdir()):
+        continue
+    if build == uam:
+        info = build / "meson-info/meson-info.json"
+        if not info.is_file():
+            raise SystemExit(f"error: missing Meson build metadata in {build}")
+        dirs = json.loads(info.read_text())["directories"]
+        valid = (Path(dirs["source"]).resolve() == uam_source.resolve()
+                 and Path(dirs["build"]).resolve() == build.resolve())
+    else:
+        cache = build / "CMakeCache.txt"
+        if not cache.is_file():
+            raise SystemExit(f"error: missing CMake build metadata in {build}")
+        lines = cache.read_text().splitlines()
+        valid = (f"CMAKE_HOME_DIRECTORY:INTERNAL={dawn_source.resolve()}" in lines
+                 and f"CMAKE_CACHEFILE_DIR:INTERNAL={build.resolve()}" in lines)
+    if not valid:
+        raise SystemExit(f"error: unrelated build directory: {build}")
+for build in (uam, dawn):
+    if build.exists():
+        shutil.rmtree(build)
+PY_CHECK
 fi
 
 echo "[2/6] Building pinned averne/libuam for Horizon/AArch64..."

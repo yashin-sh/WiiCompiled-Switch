@@ -47,36 +47,10 @@ fi
 
 if [[ "${MKW_SKIP_TRANSLATE:-0}" != "1" ]]; then
     "$ROOT_DIR/scripts/prepare-local-native-deko3d-product.sh"
-elif [[ ! -f "$WORK_DIR/generated/build_shards/shards.cmake" ]]; then
-    echo "error: MKW_SKIP_TRANSLATE=1 but no prepared translation exists in $WORK_DIR" >&2
-    exit 2
 fi
 
-# A cached shard graph is usable only with the same source pin and local input
-# bytes. Parse receipts as data; never execute them as shell source.
-python3 - "$WORK_DIR/.wcs-native-deko3d-provenance" "$REF_PIN" "$ASSET_DIR" "$WORK_DIR/Assets" <<'PY'
-import hashlib
-from pathlib import Path
-import sys
-
-receipt, pin, assets, copied_assets = sys.argv[1:]
-try:
-    entries = {}
-    for line in Path(receipt).read_text().splitlines():
-        key, value = line.split("=", 1)
-        if key in entries:
-            raise ValueError(f"duplicate field: {key}")
-        entries[key] = value
-    if entries.get("reference_commit") != pin:
-        raise ValueError("reference commit differs")
-    for name, key in (("main.dol", "main_dol_sha256"), ("StaticR.rel", "staticr_rel_sha256")):
-        for directory in (assets, copied_assets):
-            digest = hashlib.sha256((Path(directory) / name).read_bytes()).hexdigest()
-            if entries.get(key) != digest:
-                raise ValueError(f"{directory}/{name} differs from translated input")
-except (OSError, ValueError) as error:
-    raise SystemExit(f"error: translation provenance invalid; retranslate: {error}")
-PY
+# Check the graph and generated sources before passing them to CMake.
+python3 "$ROOT_DIR/scripts/native_deko3d_workspace.py" verify "$WORK_DIR" "$REF_PIN" "$ASSET_DIR"
 
 DAWN_SOURCE_DIR="${AURORA_SWITCH_DAWN_SOURCE_DIR:-$DEPS_DIR/dawn}"
 DAWN_BUILD_DIR="${AURORA_SWITCH_DAWN_BUILD_DIR:-$DEPS_DIR/dawn-build-switch}"
@@ -278,9 +252,9 @@ if [[ -z "$elf" || ! -f "$elf" ]]; then
     exit 4
 fi
 
-package_dir="$BUILD_DIR/nro-package"
+package_dir="$(mktemp -d "$BUILD_DIR/nro-package.XXXXXXXX")"
+trap 'rm -rf -- "$package_dir"' EXIT
 romfs_dir="$package_dir/romfs"
-rm -rf "$package_dir"
 mkdir -p "$romfs_dir/wii_bootstrap" "$OUTPUT_DIR"
 
 cp "$WORK_DIR/runtime/assets/dsp/dsp_coef.bin" "$romfs_dir/dsp_coef.bin"
@@ -330,6 +304,7 @@ if [[ -x "$compiler" ]]; then
 fi
 
 {
+    echo "translation_receipt_sha256=$(sha256sum "$WORK_DIR/.wcs-native-deko3d-provenance" | awk '{print $1}')"
     echo "driftdroid_reference=$REF_PIN"
     echo "dawn_release=v20260603.191052"
     echo "dawn_base_commit=$actual_dawn_head"

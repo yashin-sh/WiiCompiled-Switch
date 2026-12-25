@@ -46,7 +46,7 @@ struct DecodedState {
 std::array<unsigned char, sizeof(g_gxState)> savedDecoded{};
 #include "pinned-indirect-epoch.inc"
 #include "pinned-indirect-pipeline-dirty.inc"
-#include "pinned-indirect-bp-get.inc"
+#include "pinned_bp_get.hpp"
 void Decode(unsigned regId, unsigned value) {
     switch (regId) {
 #include "pinned-indirect-decode.inc"

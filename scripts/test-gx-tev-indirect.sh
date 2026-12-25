@@ -46,7 +46,7 @@ start=processor.index('static inline void mark_pipeline_state_dirty() noexcept {
 end=processor.index('\n}',start)+2
 (test/'pinned-indirect-pipeline-dirty.inc').write_text(processor[start:end]+'\n')
 getter=next(line for line in processor.splitlines() if line.startswith('inline static u32 bp_get('))
-(test/'pinned-indirect-bp-get.inc').write_text(getter+'\n')
+(test/'pinned-bp-get.inc').write_text(getter+'\n')
 start=processor.index('  case 0x10:',processor.index('// TEV indirect stages'))
 end=processor.index('\n  // Scissor registers',start)
 (test/'pinned-indirect-decode.inc').write_text(processor[start:end])

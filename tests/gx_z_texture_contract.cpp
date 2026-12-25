@@ -143,7 +143,7 @@ std::uint64_t epoch = 0;
 std::uint64_t next_gx_state_epoch() {
     return ++epoch;
 }
-#include "pinned-bp-get.inc"
+#include "pinned_bp_get.hpp"
 #include "pinned-pipeline-dirty.inc"
 void Decode(u32 regId, u32 value) {
     switch (regId) {

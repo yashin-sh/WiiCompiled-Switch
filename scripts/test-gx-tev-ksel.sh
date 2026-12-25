@@ -22,7 +22,7 @@ for name,enum in [('Color','GXTevKColorSel'),('Alpha','GXTevKAlphaSel')]:
 (test/'pinned-tev-ksel.inc').write_text('#define SET_REG_FIELD('+macro+'\nextern "C" {\n'+''.join(blocks)+'}\n')
 processor=(root/'third_party/WiiCompiled/aurora-main/lib/gx/command_processor.cpp').read_text()
 getter=next(line for line in processor.splitlines() if line.startswith('inline static u32 bp_get('))
-(test/'pinned-ksel-bp-get.inc').write_text(getter+'\n')
+(test/'pinned-bp-get.inc').write_text(getter+'\n')
 start=processor.index('  case 0xF6:', processor.index('// TEV K color/alpha select'))
 end=processor.index('\n  // Fog A/B parameters',start)
 (test/'pinned-ksel-decode.inc').write_text(processor[start:end])

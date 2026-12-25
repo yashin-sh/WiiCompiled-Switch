@@ -10,6 +10,7 @@ on:
       - 'scripts/prepare-native-deko3d-deps.sh'
       - 'scripts/patch-dawn-abseil-switch.py'
       - 'scripts/patch-dawn-switch.py'
+      - 'scripts/native_deko3d_workspace.py'
       - 'scripts/prepare-local-native-deko3d-product.sh'
       - 'scripts/build-local-native-deko3d.sh'
       - 'tests/test_native_deko3d_build_scripts.py'
@@ -40,7 +41,7 @@ jobs:
           bash -n scripts/prepare-native-deko3d-deps.sh
           bash -n scripts/prepare-local-native-deko3d-product.sh
           bash -n scripts/build-local-native-deko3d.sh
-          python3 -m py_compile scripts/patch-dawn-abseil-switch.py scripts/patch-dawn-switch.py
+          python3 -m py_compile scripts/native_deko3d_workspace.py scripts/patch-dawn-abseil-switch.py scripts/patch-dawn-switch.py
 
       - name: Verify optimized Switch reference contracts
         run: bash scripts/prepare-native-deko3d-reference.sh

@@ -1,0 +1,70 @@
+name: Devsky runner
+
+# Créé automatiquement par Devsky pour lancer un runner éphémère.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  runner:
+    name: Devsky runner
+    runs-on: [self-hosted, linux, devsky-small]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Prepare dependency cache folders
+        run: mkdir -p ~/.npm ~/.cache/pip ~/.cargo/registry ~/.cargo/git ~/.cache/go-build ~/go/pkg/mod ~/.local/share/pnpm/store ~/.gradle/caches ~/.gradle/wrapper ~/.m2/repository
+
+      - name: Dependency cache
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.npm
+            ~/.cache/pip
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.cache/go-build
+            ~/go/pkg/mod
+            ~/.local/share/pnpm/store
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            ~/.m2/repository
+            .next/cache
+            .turbo
+          key: devsky-deps-${{ runner.os }}-${{ hashFiles('**/package.json', '**/package-lock.json', '**/pnpm-lock.yaml', '**/yarn.lock', '**/bun.lockb', '**/requirements.txt', '**/poetry.lock', '**/pyproject.toml', '**/go.sum', '**/Cargo.lock', '**/build.gradle', '**/build.gradle.kts', '**/settings.gradle', '**/settings.gradle.kts', '**/gradle.properties', '**/gradle/wrapper/gradle-wrapper.properties', '**/pom.xml') }}
+          restore-keys: |
+            devsky-deps-${{ runner.os }}-
+
+      - name: Install dependencies
+        run: |
+          if [ -f package-lock.json ] && command -v npm >/dev/null 2>&1; then
+            npm ci
+          elif [ -f pnpm-lock.yaml ] && command -v pnpm >/dev/null 2>&1; then
+            pnpm install --frozen-lockfile
+          elif [ -f yarn.lock ] && command -v yarn >/dev/null 2>&1; then
+            yarn install --frozen-lockfile
+          elif [ -f package.json ] && command -v npm >/dev/null 2>&1; then
+            npm install
+          elif [ -f requirements.txt ] && command -v python3 >/dev/null 2>&1; then
+            PIP_BREAK_SYSTEM_PACKAGES=1 python3 -m pip install --user -r requirements.txt
+          elif [ -f pyproject.toml ] && grep -qE "^\[(project|tool\.poetry|build-system)\]" pyproject.toml && command -v python3 >/dev/null 2>&1; then
+            PIP_BREAK_SYSTEM_PACKAGES=1 python3 -m pip install --user .
+          elif [ -f go.mod ] && command -v go >/dev/null 2>&1; then
+            go mod download
+          elif [ -f Cargo.toml ] && command -v cargo >/dev/null 2>&1; then
+            cargo fetch
+          else
+            echo "No supported dependency manifest found; skipping dependency install."
+          fi
+
+      - name: Verify the runner
+        run: echo "Devsky ephemeral runner ready" | tee devsky-runner.txt
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: devsky-runner
+          path: devsky-runner.txt
